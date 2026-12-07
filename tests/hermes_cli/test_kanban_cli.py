@@ -139,17 +139,35 @@ def test_show_survives_iso_strings_in_integer_timestamp_columns(kanban_home):
 
 def test_kanban_edit_updates_documented_task_fields(kanban_home):
     with kbc.connect_closing() as conn:
-        task_id = kb.create_task(conn, title="old title", body="old body", priority=2)
+        task_id = kb.create_task(
+            conn,
+            title="old title",
+            body="old body",
+            priority=2,
+            completion_contract="acme/repo",
+        )
 
     kc.run_slash(
-        f"edit {task_id} --title 'new title' --body 'new body' --priority 70"
+        f"edit {task_id} --title 'new title' --body 'new body' --priority 70 "
+        "--completion-contract local-only"
     )
 
     with kbc.connect_closing() as conn:
         task = kb.get_task(conn, task_id)
         events = kb.list_events(conn, task_id)
-    assert (task.title, task.body, task.priority) == ("new title", "new body", 70)
+    assert task is not None
+    assert (task.title, task.body, task.priority, task.completion_contract) == (
+        "new title",
+        "new body",
+        70,
+        "local-only",
+    )
     assert any(event.kind == "reprioritized" for event in events)
+    assert any(
+        event.kind == "edited"
+        and "completion_contract" in (event.payload or {}).get("fields", [])
+        for event in events
+    )
 
 
 def test_worker_link_preserves_foreign_child_rules(kanban_home, monkeypatch):

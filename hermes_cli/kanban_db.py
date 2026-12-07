@@ -29,8 +29,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from hermes_cli.kanban_workflow import DEFAULT_STATUSES as VALID_STATUSES
 from hermes_cli.kanban_db_project_link import project_from_source_task
+from hermes_cli.kanban_pr_acceptance import validate_contract
+from hermes_cli.kanban_workflow import DEFAULT_STATUSES as VALID_STATUSES
 from tools.toolsets import get_toolset_names
 from utils import unlink_files_older_than
 
@@ -1144,7 +1145,6 @@ def create_task(
     an explicit ``"scratch"`` or ``project_id=""`` is a request for no project.
     """
     from hermes_cli.kanban_db_graph import initial_task_state, inherit_creator_origin
-    from hermes_cli.kanban_pr_acceptance import validate_contract
 
     completion_contract = validate_contract(completion_contract)
     model_override, provider_override = _validate_model_override(model_override, provider_override)
@@ -3006,22 +3006,22 @@ def _unique_attachment_path(directory: Path, filename: str, used: set[Path]) -> 
 
 def edit_task(
     conn: sqlite3.Connection, task_id: str, *, title: Optional[str] = None,
-    body: Optional[str] = None, priority: Optional[int] = None,
+    body: Optional[str] = None, priority: Optional[int] = None, completion_contract: Optional[str] = None,
     result: Optional[str] = None, summary: Optional[str] = None,
     metadata: Optional[dict] = None, board: Optional[str] = None,
 ) -> bool:
     """Edit task fields, optionally backfilling a completed task's result."""
-    changed_fields = [
-        field for field, value in (("title", title), ("body", body), ("priority", priority))
-        if value is not None
-    ]
+    completion_contract = validate_contract(completion_contract) if completion_contract is not None else None
+    editable_fields = (("title", title), ("body", body), ("priority", priority),
+                       ("completion_contract", completion_contract))
+    changed_fields = [field for field, value in editable_fields if value is not None]
     with write_txn(conn):
         status = _task_status(conn, task_id)
         if status is None or (result is not None and status != "done"):
             return False
         assignments = []
         params = []
-        for field, value in (("title", title), ("body", body), ("priority", priority)):
+        for field, value in editable_fields:
             if value is not None:
                 assignments.append(f"{field} = ?")
                 params.append(value)
